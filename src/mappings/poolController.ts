@@ -27,8 +27,6 @@ import {
 import { PrimaryIssuePool, OpenIssue, Subscription } from '../types/templates/PrimaryIssuePool/PrimaryIssuePool';
 import { SecondaryIssuePool, Offer, TradeReport, OrderBook } from '../types/templates/SecondaryIssuePool/SecondaryIssuePool';
 import { MarginTradingPool, MarginOffer, MarginTradeReport, MarginOrderBook } from '../types/templates/MarginTradingPool/MarginTradingPool';
-import { Orderbook as OrderbookTemplate } from '../types/templates';
-import { tradeExecuted } from '../types/templates/OrderBook/Orderbook';
 import { OffchainSecondariesPool } from '../types/templates/OffchainSecondariesPool/OffchainSecondariesPool';
 import {
   TokenRateCacheUpdated,
@@ -57,7 +55,6 @@ import {
   loadPriceRateProvider,
   getPoolShare,
   loadPrimarySubscriptions,
-  loadSecondaryPreTrades,
   loadSecondaryTrades,
   loadSecondaryOrders,
   loadMarginOrders,
@@ -587,20 +584,48 @@ export function handleSubscription(event: Subscription): void {
   log.info("Orderbook ", [event.params.orderBook.toHexString()]);
   pool.save();
 
-  OrderbookTemplate.create(event.params.orderBook);
+  saveOrderbook(event.params.orderBook, poolId.toHexString());
+}
 
-  let orderbook  = loadSecondaryPreTrades(event.transaction.hash.toHexString(), event.params.orderBook);
+// the order book of a secondary pool, which its trades (pre-trades) are linked to, has the id of its address
+function saveOrderbook(orderBook: Address, poolId: string): string {
+  let id = orderBook.toHexString();
+  let orderbook = Orderbook.load(id);
   if (orderbook == null) {
-    let providerId = getPoolTokenId(event.transaction.hash.toHexString(), event.params.orderBook);
-    let orderbook = new Orderbook(providerId);  
-    orderbook.pool = poolId.toHexString();
-    orderbook.save();
+    orderbook = new Orderbook(id);
   }
-  else{
-    orderbook.pool = poolId.toHexString();
-    orderbook.save();
+  let book = orderbook as Orderbook;
+  book.pool = poolId;
+  book.save();
+  return id;
+}
+
+// a trade in a secondary pool, recorded once from the first claim of it that reports it: both parties claim it, and either can look it up
+// in the order book by its execution date until they have claimed it
+function saveSecondaryPreTrade(poolAddress: Address, poolId: string, party: Address, counterparty: Address, executionDate: BigInt): void {
+  let pool = Pool.load(poolId);
+  let orderBook = Address.zero();
+  let poolOrderBook: Bytes | null = pool != null ? (pool as Pool).orderBook : null;
+  if (poolOrderBook != null) {
+    orderBook = Address.fromBytes(poolOrderBook as Bytes);
+  } else {
+    let orderBookCall = SecondaryIssuePool.bind(poolAddress).try__orderbook();
+    if (orderBookCall.reverted) return;
+    orderBook = orderBookCall.value;
   }
-  
+  let orderbookId = saveOrderbook(orderBook, poolId);
+  let id = orderbookId.concat('-').concat(executionDate.toString());
+  let loaded = SecondaryPreTrades.load(id);
+  if (loaded == null) {
+    loaded = new SecondaryPreTrades(id);
+  }
+  let pretrades = loaded as SecondaryPreTrades;
+  pretrades.pool = poolId;
+  pretrades.orderbook = orderbookId;
+  pretrades.executionDate = executionDate;
+  pretrades.party = party.toHexString();
+  pretrades.counterparty = counterparty.toHexString();
+  pretrades.save();
 }
 
 export function handleOrderBook(event: OrderBook): void {
@@ -634,35 +659,6 @@ export function handleOrderBook(event: OrderBook): void {
     orders.orderReference = event.params.orderRef;
     orders.timestamp = event.params.timestamp;
     orders.save();
-  }
-}
-
-export function handlePreTrades(event: tradeExecuted): void {
-  log.info("handlePreTrades is running", []);
-  let orderBook = event.address;
-
-  let poolContract = SecondaryIssuePool.bind(event.params.pool);
-  let poolIdCall = poolContract.try_getPoolId();
-  let poolId = poolIdCall.value;
-
-  let pretrades  = loadSecondaryPreTrades(event.transaction.hash.toHexString(), orderBook);
-  if (pretrades == null) {
-    let providerId = getPoolTokenId(event.transaction.hash.toHexString(), orderBook);
-    let pretrades = new SecondaryPreTrades(providerId);   
-    pretrades.pool = poolId.toHexString(); 
-    pretrades.orderbook = pretrades.id;
-    pretrades.executionDate = event.params.tradeToReportDate;
-    pretrades.party = event.params.party.toHexString();
-    pretrades.counterparty = event.params.counterparty.toHexString();
-    pretrades.save();
-  } 
-  else{
-    pretrades.pool = poolId.toHexString(); 
-    pretrades.orderbook = pretrades.id;
-    pretrades.executionDate = event.params.tradeToReportDate;
-    pretrades.party = event.params.party.toHexString();
-    pretrades.counterparty = event.params.counterparty.toHexString();
-    pretrades.save();
   }
 }
 
@@ -700,7 +696,8 @@ export function handleTradeReport(event: TradeReport): void {
     trades.orderReference = event.params.orderRef;
     trades.save();
   }
-  
+
+  saveSecondaryPreTrade(poolAddress, poolId.toHexString(), event.params.party, event.params.counterparty, event.params.executionDate);
 }
 
 /************************************

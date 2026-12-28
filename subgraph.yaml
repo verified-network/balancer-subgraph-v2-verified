@@ -699,32 +699,6 @@ templates:
         - event: OrderBook(address,address,address,uint256,uint256,uint256,bytes32)
           handler: handleOrderBook
   - kind: ethereum/contract
-    name: Orderbook
-    network: base
-    source:
-      abi: Orderbook
-    mapping:
-      kind: ethereum/events
-      apiVersion: 0.0.6
-      language: wasm/assemblyscript
-      file: ./src/mappings/poolController.ts
-      entities:
-        - Pool
-        - PoolShare
-        - Swap
-        - PoolToken
-        - Orderbook
-      abis:
-        - name: WeightedPool
-          file: ./abis/WeightedPool.json
-        - name: SecondaryIssuePool
-          file: ./abis/SecondaryIssuePool.json
-        - name: Orderbook
-          file: ./abis/Orderbook.json
-      eventHandlers:
-        - event: tradeExecuted(indexed address,address,address,uint256)
-          handler: handlePreTrades
-  - kind: ethereum/contract
     name: OffchainSecondariesPool
     network: base
     source:
