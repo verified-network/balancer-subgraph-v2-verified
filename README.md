@@ -1,145 +1,67 @@
-# Balancer Subgraph
+# Verified pools subgraph
 
-The graphql schema is still under heavy development and will likely have major breaking changes.
+Indexes the Verified pools for the dapps:
+- primary issue pools (`PrimaryIssue`);
+- secondary issue pools (`SecondaryIssue`), with their orders, trades and pre-trades;
+- margin trading pools (`MarginIssue`), with their orders and trades.
 
-This repo tracks both the subgraph and a docker configuration that allows you to run the subgraph and frontend against the core v2 contracts.
+It covers both venues the pools are deployed on:
+- **balancer**: the Balancer V2 Vault, and the pool factories of balancer-v2-verified;
+- **uniswap**: the VerifiedVault of verified-uniswap-v4, and its pool factories. The VerifiedVault emits the Balancer
+  Vault's `Swap` and `PoolBalanceChanged` events. Its pools emit the same events, and answer the same getters, as the
+  Balancer pools.
 
-## Setup
+A pool is indexed from its factory's `PoolCreated` event, with the vault the pool reports (`Pool.vault`, `Pool.venue`).
+A network can have both venues; the aggregate `Balancer` entity (id `2`) sums the pools of all of them.
 
-### Prerequisites
+The Balancer pool types that Verified does not use have been removed: their schema, mappings, ABIs and manifest
+entries. This includes weighted, stable, linear, Gyro, FX and managed pools, the offchain secondaries pool, the
+curation EventEmitter, internal balances, asset management, and the trade pair and token snapshots. They are in the
+history before this change. The fields the dapps query are kept: `amp` and `PoolToken.weight` stay in the schema and
+are always null.
 
-- Global Yarn Packages
-    - truffle
-    - graph-cli
-- Docker
+## Networks come from the deployments
 
-Clone the `pool-management-v2` repo and `core` repo submodules
+`scripts/generate-manifests.ts` writes one manifest per network:
+- `subgraph.yaml` for mainnet;
+- `subgraph.<network>.yaml` for each other network.
 
-### Recommended setup: Running V2 contracts, frontend and subgraph against development parity chain
+It takes the vault and the pool factories of each venue from two places:
+1. **The verified-deployments records.** Each deploy run of verified-deployments writes
+   `deployments/<network>-<mode>.subgraph.json`, with:
+   - the chain and the venue;
+   - the venue's vault and pool factories;
+   - the block each factory was deployed at.
 
-Docker compose can be started in various configurations to start a local etherem chain, a graph-node, and it's requisite services.
+   A venue recorded for a chain replaces that venue in `networks.yaml`.
+2. **`networks.yaml`**, for factories the deployment tool does not know about, such as those deployed before it.
 
-Start a parity chain and a graph node by running
-```
-yarn restart:parity
-```
+Where the records are read from, in order:
+- `--deployments <dir>`;
+- `$VERIFIED_DEPLOYMENTS`;
+- `../verified-deployments/deployments`.
 
-Then deploy V2 contracts, seed data and deploy subgraph
+If a factory's deployment block is not recorded, the block comes from one of these, in order:
+- `networks.yaml`, when it gives the same address;
+- the earliest block the deployment recorded.
 
-```
-cd core && yarn redeploy:docker && popd
-yarn codegen && yarn create:local && yarn deploy:local
-```
-now you should be able to interact with the graphql server at
-http://localhost:8000/subgraphs/name/balancer-labs/balancer-v2
+The vault is indexed from the earliest factory block, since none of its pools is older.
 
-Start the pool management frontend:
-```
-cd pool-management-v2 && yarn serve
-```
-
-Once setup, you can access the services at the addresses below
-
-### Services
-
-| Service                          | address               |
-|----------------------------------|-----------------------|
-| JSON-RPC Server                  | http://localhost:8545 |
-| GraphQL HTTP server              | http://localhost:8000 |
-| Graph Node JSON-RPC admin server | http://localhost:8020 |
-| Graph Node IndexNode server      | http://localhost:8030 |
-| Graph Node Metrics server        | http://localhost:8040 |
-| Graph Node WebSocket server      |   ws://localhost:8001 |
-
-
-## Alternative Docker Compose Settings
-
-### Running services against a hardhat chain
-
-The docker-compose can be overridden to test contracts, subgraph, frontend against other networks.  This is not generally recommended because the hardhat VM doesn't support call tracing which the subgraph uses to track contract calls. YMMV
-
-
-Start a hardhat chain and a graph node by running
-```
-docker-compose -f docker-compose.yml -f docker-compose.hardhat.yml up
-```
-
-Start a ganache chain and a graph node by running
-```
-docker-compose -f docker-compose.yml -f docker-compose.ganache.yml up
-```
-
-To blow away graph-node settings
+So after a deployment of either venue, regenerate the manifests and redeploy the subgraph. After that, every pool the
+factories create is indexed as it is created.
 
 ```
-docker-compose kill && docker-compose rm -f && rm -rf data
+yarn                          # install
+yarn codegen                  # generate the manifests and the types (src/types)
+yarn generate-assets base     # the pricing assets of the network (src/mappings/helpers/assets.ts)
+graph build subgraph.base.yaml
+yarn deploy-base              # all of the above, then deploy (see package.json for the other networks)
 ```
 
-## Components
-### Contracts
+The graph network of a chain is looked up in `NETWORK_OF_CHAIN` in `scripts/generate-manifests.ts`. Add chains there.
 
-Deploy balancer contracts using truffle. Using the `yarn deploy` script in balancer-v2 also makes this easy to test out the subgraph using the frontend.
-
-### Subgraph
-
-Clone the balancer subgraph
+## Local
 
 ```
-git clone git@github.com:balancer-labs/balancer-subgraph-v2.git
-```
-
-Update deployed contract address in subgraph.yaml to the ones listed as part of the deploy
-
-Install dependencies
-
-```
-yarn
-```
-
-Generate the graph code
-
-```
-yarn codegen
-```
-
-Create local node
-
-```
-yarn create:local
-```
-
-Deploy locally
-
-```
-yarn deploy:local
-```
-
-Any updates can be made to this repo and re-running `yarn deploy:local` without needing to re-initialize the environment.
-
-## Running Locally With Parity Kovan Node
-
-Start Parity:
-
-```
-parity --chain=kovan --jsonrpc-interface=0.0.0.0
-```
-
-Update ethereum value in docker-compose.yml to `kovan:http://host.docker.internal:8545`
-
-Comment out try_ functions in pool.ts LN52-64
-
-```
-docker-compose up
-```
-
-Create local node
-
-```
-yarn create:local
-```
-
-Deploy locally
-
-```
-yarn deploy:local
+yarn create:local && yarn deploy:local
 ```
