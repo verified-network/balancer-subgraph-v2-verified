@@ -1,4 +1,7 @@
-# Vault
+# The Verified pools (primary issues, secondary issues and margin trading) on the vaults they are deployed on:
+# the Balancer V2 Vault, and the VerifiedVault of the Uniswap v4 venue, which emits the same events.
+# Each pool records the vault it is registered in; the totals below are over all of them.
+
 type Balancer @entity {
   id: ID!
   poolCount: Int!
@@ -9,41 +12,36 @@ type Balancer @entity {
   totalSwapCount: BigInt!
   totalSwapVolume: BigDecimal!
   totalSwapFee: BigDecimal!
-  totalProtocolFee: BigDecimal # TODO: make mandatory at next full sync
-  protocolFeesCollector: Bytes # TODO: make mandatory at next full sync
+  totalProtocolFee: BigDecimal
 }
 
 type Pool @entity {
   id: ID!
   address: Bytes!
+  "PrimaryIssue, SecondaryIssue or MarginIssue"
   poolType: String
   poolTypeVersion: Int
   factory: Bytes
+  "the vault the pool is registered in: the Balancer Vault or the VerifiedVault"
+  vault: Bytes
+  "balancer or uniswap"
+  venue: String
   strategyType: Int!
   oracleEnabled: Boolean!
   symbol: String
   name: String
 
-  "Indicates if a pool can be swapped against. Combines multiple sources, including offchain curation"
   swapEnabled: Boolean!
-
-  "The native swapEnabled boolean. internal to the pool. Only applies to Gyro, LBPs and InvestmentPools"
   swapEnabledInternal: Boolean
-
-  "External indication from an offchain permissioned actor"
-  swapEnabledCurationSignal: Boolean
-
   swapFee: BigDecimal!
   owner: Bytes
   isPaused: Boolean
 
-  totalWeight: BigDecimal
   totalSwapVolume: BigDecimal!
   totalSwapFee: BigDecimal!
   totalLiquidity: BigDecimal!
-  totalLiquiditySansBPT: BigDecimal # TODO: make mandatory at next full sync
   totalShares: BigDecimal!
-  totalProtocolFee: BigDecimal # TODO: make mandatory at next full sync
+  totalProtocolFee: BigDecimal
   createTime: Int!
   swapsCount: BigInt!
   holdersCount: BigInt!
@@ -60,90 +58,19 @@ type Pool @entity {
   snapshots: [PoolSnapshot!] @derivedFrom(field: "pool")
   historicalValues: [PoolHistoricalLiquidity!] @derivedFrom(field: "poolId")
 
-  # LiquidityBootstrappingPool Only
-  weightUpdates: [GradualWeightUpdate!] @derivedFrom(field: "poolId")
-
-  # StablePool Only
+  "not used by the Verified pools: kept, always null, for the queries that ask for it"
   amp: BigInt
-  latestAmpUpdate: AmpUpdate
-  ampUpdates: [AmpUpdate!] @derivedFrom(field: "poolId")
 
-  # MetaStablePool and LinearPool Only
-  priceRateProviders: [PriceRateProvider!] @derivedFrom(field: "poolId")
-
-  # ConvergentCurvePool (Element) Only
+  "the security and the currency, as the pool reports them when it is created"
   principalToken: Bytes
   baseToken: Bytes
-  expiryTime: BigInt
-  unitSeconds: BigInt
 
-  # InvestmentPool Only
-  managementFee: BigDecimal
-
-  # ManagedPool Only
-  joinExitEnabled: Boolean
-  mustAllowlistLPs: Boolean
-  managementAumFee: BigDecimal
-  totalAumFeeCollectedInBPT: BigDecimal
-  circuitBreakers: [CircuitBreaker!] @derivedFrom(field: "pool")
-
-  # LinearPool Only
-  mainIndex: Int
-  wrappedIndex: Int
-  lowerTarget: BigDecimal
-  upperTarget: BigDecimal
-
-  # Gyro2Pool Only
-  sqrtAlpha: BigDecimal
-  sqrtBeta: BigDecimal
-
-  # Gyro3Pool Only
-  root3Alpha: BigDecimal
-
-  # GyroEPool Only
-  c: BigDecimal
-  s: BigDecimal
-  tauAlphaX: BigDecimal
-  tauAlphaY: BigDecimal
-  tauBetaX: BigDecimal
-  tauBetaY: BigDecimal
-  u: BigDecimal
-  v: BigDecimal
-  w: BigDecimal
-  z: BigDecimal
-  dSq: BigDecimal
-
-  # GyroEPool+FXPool Only
-  alpha: BigDecimal
-  beta: BigDecimal
-  lambda: BigDecimal
-
-  # FXPool Only
-  delta: BigDecimal
-  epsilon: BigDecimal
-
-  # Composable and WeightedV2+ Only
-  isInRecoveryMode: Boolean
-  protocolSwapFeeCache: BigDecimal
-  protocolYieldFeeCache: BigDecimal
-  protocolAumFeeCache: BigDecimal
-  totalProtocolFeePaidInBPT: BigDecimal
-
-  # Composable Stable Only
-  lastJoinExitAmp: BigInt
-  lastPostJoinExitInvariant: BigDecimal
-
-  # AaveLinearV3 Only
-  protocolId: Int
-
-  protocolIdData: ProtocolIdData
-
-  # PrimaryPool and SecondaryPool Only
+  # all Verified pools
   security: Bytes
   currency: Bytes
   balancerManager: Bytes
 
-  # PrimaryPool only
+  # PrimaryIssuePool only
   minimumOrderSize: BigDecimal
   minimumPrice: BigDecimal
   securityOffered: BigDecimal
@@ -151,20 +78,20 @@ type Pool @entity {
   offeringDocs: String
   primarySubscriptions: [PrimaryIssues!] @derivedFrom(field: "pool")
 
-  # SecondaryPool and OffchainSecondariesPool only
+  # SecondaryIssuePool and MarginTradingPool
   minOrderSize: BigInt
   orderBook: Bytes
   issueManager: Bytes
   secondaryTrades: [SecondaryTrades!] @derivedFrom(field: "pool")
   secondaryPreTrades: [SecondaryPreTrades!] @derivedFrom(field: "pool")
-  orders: [SecondaryOrders!]@derivedFrom(field: "pool")
+  orders: [SecondaryOrders!] @derivedFrom(field: "pool")
 
   # MarginTradingPool only
   securityType: Bytes
   margin: BigInt
   collateral: BigInt
   cficode: Bytes
-  marginOrders: [MarginOrders!]@derivedFrom(field: "pool")
+  marginOrders: [MarginOrders!] @derivedFrom(field: "pool")
 }
 
 type PrimaryIssues @entity {
@@ -181,15 +108,15 @@ type PrimaryIssues @entity {
 type SecondaryTrades @entity {
   id: ID!
   pool: Pool!
-  party: User 
-  counterparty: User 
+  party: User
+  counterparty: User
   orderType: Bytes!
   price: BigDecimal!
   currency: Token!
-  amount: BigDecimal! 
+  amount: BigDecimal!
   executionDate: BigInt!
   orderReference: Bytes!
-}  
+}
 
 type SecondaryOrders @entity {
   id: ID!
@@ -200,7 +127,7 @@ type SecondaryOrders @entity {
   amountOffered: BigDecimal!
   priceOffered: BigDecimal!
   timestamp: BigInt
-  orderReference: Bytes!  
+  orderReference: Bytes!
 }
 
 type Orderbook @entity {
@@ -212,8 +139,8 @@ type Orderbook @entity {
 type SecondaryPreTrades @entity {
   id: ID!
   pool: Pool!
-  party: User 
-  counterparty: User 
+  party: User
+  counterparty: User
   executionDate: BigInt
   orderbook: Orderbook!
 }
@@ -244,44 +171,16 @@ type PoolToken @entity {
   symbol: String!
   name: String!
   decimals: Int!
-  index: Int # TODO: make mandatory at next full sync
+  index: Int
   address: String!
-  oldPriceRate: BigDecimal # TODO: make mandatory at next full sync
+  oldPriceRate: BigDecimal
   priceRate: BigDecimal!
   balance: BigDecimal!
-  paidProtocolFees: BigDecimal # TODO: make mandatory at next full sync
+  paidProtocolFees: BigDecimal
   cashBalance: BigDecimal!
   managedBalance: BigDecimal!
-  managements: [ManagementOperation!] @derivedFrom(field: "poolTokenId")
-
-  # WeightedPool Only
+  "not used by the Verified pools: kept, always null, for the queries that ask for it"
   weight: BigDecimal
-
-  # ComposableStablePool Only
-  isExemptFromYieldProtocolFee: Boolean
-
-  # ManagedPool Only
-  circuitBreaker: CircuitBreaker
-}
-
-type PriceRateProvider @entity {
-  id: ID!
-  poolId: Pool!
-  token: PoolToken!
-  address: Bytes!
-  rate: BigDecimal
-  lastCached: Int
-  cacheDuration: Int
-  cacheExpiry: Int
-}
-
-type CircuitBreaker @entity {
-  id: ID!
-  pool: Pool!
-  token: PoolToken!
-  bptPrice: BigDecimal!
-  lowerBoundPercentage: BigDecimal!
-  upperBoundPercentage: BigDecimal!
 }
 
 type PoolShare @entity {
@@ -295,46 +194,6 @@ type User @entity {
   id: ID!
   sharesOwned: [PoolShare!] @derivedFrom(field: "userAddress")
   swaps: [Swap!] @derivedFrom(field: "userAddress")
-  userInternalBalances: [UserInternalBalance!]
-    @derivedFrom(field: "userAddress")
-}
-
-type UserInternalBalance @entity {
-  id: ID!
-  userAddress: User
-  token: Bytes!
-  tokenInfo: Token
-  balance: BigDecimal!
-}
-
-type GradualWeightUpdate @entity(immutable: true) {
-  id: ID!
-  poolId: Pool!
-  scheduledTimestamp: Int!
-  startTimestamp: BigInt!
-  endTimestamp: BigInt!
-  startWeights: [BigInt!]!
-  endWeights: [BigInt!]!
-}
-
-type AmpUpdate @entity(immutable: true) {
-  id: ID!
-  poolId: Pool!
-  scheduledTimestamp: Int!
-  startTimestamp: BigInt!
-  endTimestamp: BigInt!
-  startAmp: BigInt!
-  endAmp: BigInt!
-}
-
-type SwapFeeUpdate @entity(immutable: true) {
-  id: ID!
-  pool: Pool!
-  scheduledTimestamp: Int!
-  startTimestamp: BigInt!
-  endTimestamp: BigInt!
-  startSwapFeePercentage: BigDecimal!
-  endSwapFeePercentage: BigDecimal!
 }
 
 type Swap @entity(immutable: true) {
@@ -377,8 +236,8 @@ type LatestPrice @entity {
   asset: Bytes!
   pricingAsset: Bytes! # address of stable asset
   poolId: Pool! # last pool which set price
-  price: BigDecimal! # all the latest prices
-  block: BigInt! # last block that prices were updated
+  price: BigDecimal!
+  block: BigInt!
 }
 
 type PoolHistoricalLiquidity @entity {
@@ -402,28 +261,13 @@ type TokenPrice @entity {
   timestamp: Int!
 }
 
-enum OperationType {
-  Deposit
-  Withdraw
-  Update
-}
-
-type ManagementOperation @entity(immutable: true) {
-  id: ID!
-  type: OperationType!
-  cashDelta: BigDecimal!
-  managedDelta: BigDecimal!
-  poolTokenId: PoolToken!
-  timestamp: Int!
-}
-
 type PoolSnapshot @entity {
   id: ID!
   pool: Pool!
   amounts: [BigDecimal!]!
   totalShares: BigDecimal!
   swapVolume: BigDecimal!
-  protocolFee: BigDecimal # TODO: make mandatory at next full sync
+  protocolFee: BigDecimal
   swapFees: BigDecimal!
   liquidity: BigDecimal!
   swapsCount: BigInt!
@@ -437,7 +281,7 @@ type Token @entity {
   name: String
   decimals: Int!
   address: String!
-  totalBalanceUSD: BigDecimal! # total balance of tokens across balancer
+  totalBalanceUSD: BigDecimal! # total balance of tokens across the pools
   totalBalanceNotional: BigDecimal!
   totalVolumeUSD: BigDecimal! # total volume in fiat (usd)
   totalVolumeNotional: BigDecimal!
@@ -445,37 +289,7 @@ type Token @entity {
   latestPrice: LatestPrice # latest price of token, updated when pool liquidity changes
   latestUSDPrice: BigDecimal # latest price of token in USD, updated when pool liquidity changes
   latestUSDPriceTimestamp: BigInt # timestamp at which the latestUSDPrice was updated
-  latestFXPrice: BigDecimal # latest "off-chain" price of token in USD, only available if token has an offchain price aggregator
-  pool: Pool # pool entity associated with the token, if it is a Balancer pool
-  fxOracleDecimals: Int # only available if token has an FX oracle
-}
-
-type TokenSnapshot @entity {
-  id: ID! # token address + dayId
-  token: Token!
-  timestamp: Int! # timestamp representing the start of day in UTC
-  totalBalanceUSD: BigDecimal! # total balance of tokens across balancer
-  totalBalanceNotional: BigDecimal! # underlying asset balance
-  totalVolumeUSD: BigDecimal! # amount of volume the token has moved on this day
-  totalVolumeNotional: BigDecimal! # underyling asset volume
-  totalSwapCount: BigInt!
-}
-
-type TradePair @entity {
-  "Token Address - Token Address"
-  id: ID!
-  token0: Token!
-  token1: Token!
-  totalSwapVolume: BigDecimal!
-  totalSwapFee: BigDecimal!
-}
-
-type TradePairSnapshot @entity {
-  id: ID!
-  pair: TradePair!
-  timestamp: Int!
-  totalSwapVolume: BigDecimal!
-  totalSwapFee: BigDecimal!
+  pool: Pool # pool entity associated with the token, if it is a pool's own token
 }
 
 type BalancerSnapshot @entity {
@@ -487,18 +301,5 @@ type BalancerSnapshot @entity {
   totalSwapCount: BigInt!
   totalSwapVolume: BigDecimal!
   totalSwapFee: BigDecimal!
-  totalProtocolFee: BigDecimal # TODO: make mandatory at next full sync
-}
-
-type ProtocolIdData @entity {
-  id: ID!
-  name: String!
-}
-
-# FXOracle entity where the id is the Chainlink aggregator address
-type FXOracle @entity {
-  id: ID! # FX oracle aggregator address
-  tokens: [Bytes!]! # token addresses using this oracle
-  divisor: String # some oracles require conversion
-  decimals: Int
+  totalProtocolFee: BigDecimal
 }
